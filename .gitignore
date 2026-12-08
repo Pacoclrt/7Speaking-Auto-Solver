@@ -1,0 +1,19 @@
+# Systèmes
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Éditeurs
+.vscode/
+.idea/
+*.swp
+
+# Archives et paquets d'extension
+*.zip
+*.crx
+*.pem
+
+# Secrets et configuration locale
+.env
+.env.*
+*.local
