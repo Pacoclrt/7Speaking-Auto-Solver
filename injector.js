@@ -143,6 +143,10 @@
   // ==========================================
   function setReactInputValue(input, val) {
     input.focus();
+    // On remplace la valeur via le setter natif (pour que React la prenne en
+    // compte), puis on notifie avec des événements input/change. Pas de
+    // execCommand('insertText') ici : il réécrivait la valeur par-dessus et
+    // doublait le texte saisi (« wentwent »).
     const nativeSetter = Object.getOwnPropertyDescriptor(
       input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
       'value'
@@ -154,9 +158,8 @@
       input.value = val;
     }
 
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: val }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    document.execCommand('insertText', false, val);
   }
 
   function findSubmitOrNextButton() {
