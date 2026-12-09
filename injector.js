@@ -53,7 +53,7 @@
       });
 
       currentIndex = 0;
-      updateUIStatus(`Quiz : ${questionsDataList.length} questions`, '#10b981');
+      updateUIStatus(`Quiz chargé : ${questionsDataList.length} questions`, 'ready');
       updateUIProgress();
       console.log('[AutoSolver] Questions analysées :', questionsDataList);
     }
@@ -249,7 +249,7 @@
     if (questionIdentifier === lastProcessedIdentifier) return;
 
     if (currentIndex >= questionsDataList.length) {
-      updateUIStatus('Quiz terminé !', '#3b82f6');
+      updateUIStatus('Quiz terminé !', 'ready');
       return;
     }
 
@@ -257,7 +257,7 @@
     if (!currentQ || !currentQ.answers.length) return;
 
     isProcessing = true;
-    updateUIStatus(`Résolution Q${currentIndex + 1}...`, '#f59e0b');
+    updateUIStatus(`Résolution Q${currentIndex + 1}…`, 'loading');
     showCurrentAnswerHUD(currentQ);
 
     let resolved = false;
@@ -267,7 +267,7 @@
       resolved = await solveCardsQuestion(currentQ.answers);
       if (!resolved) {
         // Si l'automatisation n'a pas pu cliquer sur les cartes, on laisse la main sans bloquer
-        updateUIStatus(`Q${currentIndex + 1} : Déplacez les cartes`, '#eab308');
+        updateUIStatus(`Q${currentIndex + 1} : déplace les cartes`, 'error');
         isProcessing = false;
         return;
       }
@@ -303,6 +303,10 @@
       }
     }
 
+    if (!resolved) {
+      updateUIStatus(`Q${currentIndex + 1} : réponse introuvable sur la page`, 'error');
+    }
+
     if (resolved) {
       lastProcessedIdentifier = questionIdentifier;
       await wait(250);
@@ -327,7 +331,7 @@
       if (delayBetweenQuestions > 0 && currentIndex < questionsDataList.length) {
         for (let remaining = delayBetweenQuestions; remaining > 0; remaining--) {
           if (!isRunning) break;
-          updateUIStatus(`Pause : ${remaining}s...`, '#60a5fa');
+          updateUIStatus(`Pause : ${remaining} s…`, 'loading');
           await wait(1000);
         }
       }
@@ -338,235 +342,381 @@
   }
 
   // ==========================================
-  // 4. INTERFACE UTILISATEUR FLOTTANTE (HUD)
+  // 4. INTERFACE (HUD) — Shadow DOM : aucun conflit avec le CSS du site
   // ==========================================
+  // Le script tourne dans le monde MAIN (pour intercepter fetch/XHR) : chrome.storage
+  // n'y est pas disponible, les préférences du HUD vont donc dans le localStorage du site.
+  const PREFS_KEY = 'sk-autosolver-hud';
+  const prefs = (() => {
+    try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch (_) { return {}; }
+  })();
+  const savePrefs = () => {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+  };
+  if (Number.isFinite(prefs.delay)) delayBetweenQuestions = prefs.delay;
+
+  let ui = null;
+  let host = null;
+  let uiState = 'idle';
+  let uiText = 'En attente du quiz';
+
+  const narrow = window.matchMedia('(max-width: 600px)');
+
+  const CSS = `
+    :host { all: initial; }
+    .sk {
+      --bg: #ffffff; --bg2: #f4f5f8; --fg: #0f172a; --mut: #64748b; --line: #e3e6ec;
+      --acc: #6366f1; --acc2: #4f46e5; --acc-fg: #ffffff;
+      --ok: #16a34a; --ok-bg: #f0fdf4; --ok-line: #bbf7d0;
+      --warn: #b45309; --warn-bg: #fffbeb; --warn-line: #fde68a;
+      --err: #dc2626; --err-bg: #fef2f2; --err-line: #fecaca;
+      --blue: #2563eb;
+      --shadow: 0 18px 50px -12px rgba(15,23,42,.35), 0 4px 12px rgba(15,23,42,.08);
+      font: 13.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg);
+    }
+    .sk[data-theme="dark"] {
+      --bg: #12141c; --bg2: #1d2130; --fg: #eef1f7; --mut: #98a2b8; --line: #2c3245;
+      --acc: #818cf8; --acc2: #6366f1; --acc-fg: #0b0d14;
+      --ok: #4ade80; --ok-bg: #0b2a18; --ok-line: #166534;
+      --warn: #fbbf24; --warn-bg: #2a1f06; --warn-line: #854d0e;
+      --err: #f87171; --err-bg: #2c0f12; --err-line: #7f1d1d;
+      --blue: #60a5fa;
+      --shadow: 0 18px 50px -12px rgba(0,0,0,.75);
+    }
+    .sk[data-theme="dark"] .btn:not(:disabled) { color: #06210f; }
+    .sk[data-theme="dark"] .btn.stop:not(:disabled) { color: #2c0f12; }
+    * { box-sizing: border-box; }
+    button, input { font: inherit; color: inherit; }
+    [hidden] { display: none !important; }
+
+    /* Bulle (panneau fermé) */
+    .fab { position: fixed; right: 20px; bottom: 24px; z-index: 2147483647; width: 50px; height: 50px; border-radius: 50%;
+      border: none; background: var(--acc); color: var(--acc-fg); font-size: 22px; cursor: pointer; display: grid; place-items: center;
+      box-shadow: 0 8px 24px rgba(0,0,0,.28); transition: transform .18s cubic-bezier(.2,.8,.2,1), opacity .18s; }
+    .fab:hover { transform: translateY(-2px) scale(1.05); }
+    .fab:active { transform: scale(.94); }
+    .fab:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+    .fab .ring { position: absolute; inset: -4px; border-radius: 50%; border: 3px solid transparent; pointer-events: none; }
+    .fab[data-s="loading"] .ring { border-top-color: var(--acc); border-right-color: var(--acc); animation: spin .8s linear infinite; }
+    .fab .dot { position: absolute; top: 1px; right: 1px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--bg);
+      transform: scale(0); transition: transform .2s cubic-bezier(.3,1.6,.5,1); }
+    .fab[data-s="ready"] .dot { background: var(--ok); transform: scale(1); }
+    .fab[data-s="error"] .dot { background: var(--err); transform: scale(1); }
+    .sk.open .fab { opacity: 0; pointer-events: none; transform: scale(.6); }
+
+    /* Panneau */
+    .panel { position: fixed; right: 20px; top: 20px; z-index: 2147483647; width: 300px; max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--bg);
+      border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden;
+      opacity: 0; transform: translateY(-6px) scale(.97); transform-origin: top right; pointer-events: none; visibility: hidden;
+      transition: opacity .16s ease, transform .2s cubic-bezier(.2,.8,.2,1), visibility 0s linear .2s; }
+    .sk.open .panel { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s; }
+
+    header { display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 14px; border-bottom: 1px solid var(--line);
+      cursor: grab; user-select: none; touch-action: none; }
+    header.drag { cursor: grabbing; }
+    header .t { font-weight: 750; font-size: 14px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .icon { width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; color: var(--mut); cursor: pointer;
+      display: grid; place-items: center; font-size: 14px; flex: none; }
+    .icon:hover { background: var(--bg2); color: var(--fg); }
+    .icon:focus-visible, .btn:focus-visible, .nav:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+    .body { overflow: auto; overscroll-behavior: contain; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+
+    .chip { align-self: flex-start; max-width: 100%; font-size: 12px; font-weight: 650; padding: 4px 10px; border-radius: 999px;
+      background: var(--bg2); color: var(--mut); display: inline-flex; align-items: center; gap: 6px; }
+    .chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chip::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .chip[data-s="loading"] { color: var(--acc); } .chip[data-s="loading"]::before { animation: pulse 1s ease-in-out infinite; }
+    .chip[data-s="ready"] { color: var(--ok); background: var(--ok-bg); }
+    .chip[data-s="error"] { color: var(--warn); background: var(--warn-bg); }
+
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .lbl { color: var(--mut); font-size: 12.5px; }
+    .prog { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 650; }
+    .nav { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg2); cursor: pointer;
+      display: grid; place-items: center; font-size: 12px; color: var(--fg); }
+    .nav:hover:not(:disabled) { border-color: var(--acc); }
+    .nav:disabled { opacity: .4; cursor: default; }
+    .bar { height: 5px; border-radius: 99px; background: var(--bg2); overflow: hidden; }
+    .bar i { display: block; height: 100%; width: 0; background: var(--acc); border-radius: inherit; transition: width .25s ease; }
+
+    .ans { border-radius: 11px; border: 1px solid var(--ok-line); background: var(--ok-bg); padding: 8px 11px;
+      max-height: 120px; overflow: auto; word-break: break-word; }
+    .ans small { display: block; color: var(--mut); font-size: 11.5px; margin-bottom: 2px; }
+    .ans b { color: var(--ok); font-size: 14px; }
+    .ans.empty b { color: var(--mut); font-weight: 500; }
+
+
+    .delay { display: flex; align-items: center; gap: 4px; }
+    .delay input { width: 52px; padding: 4px 6px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg2);
+      text-align: center; font-variant-numeric: tabular-nums; }
+    .btn { width: 100%; padding: 9px; border: none; border-radius: 10px; font-weight: 750; letter-spacing: .02em; cursor: pointer;
+      background: var(--ok); color: #fff; transition: filter .15s, transform .1s; }
+    .btn:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn:active:not(:disabled) { transform: scale(.98); }
+    .btn.stop { background: var(--err); }
+    .btn:disabled { background: var(--bg2); color: var(--mut); cursor: not-allowed; }
+    .hint { color: var(--mut); font-size: 11.5px; text-align: center; }
+    kbd { font: 600 11px/1 ui-monospace, monospace; padding: 2px 5px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg2); }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 50% { opacity: .3; } }
+
+    /* Fenêtre basse : le panneau prend toute la hauteur dispo */
+    @media (max-height: 560px) {
+      .panel { max-height: calc(100vh - 16px); top: 8px; }
+    }
+    /* Petit écran : panneau en bas, pleine largeur, pas de déplacement */
+    @media (max-width: 600px) {
+      .panel { left: 8px !important; right: 8px !important; top: auto !important; bottom: 8px !important; width: auto;
+        max-width: none; max-height: 70vh; border-radius: 18px; transform-origin: bottom center !important; }
+      header { cursor: default; padding-top: 14px; position: relative; }
+      header::before { content: ""; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px;
+        border-radius: 2px; background: var(--line); }
+      .icon, .nav { width: 36px; height: 36px; font-size: 16px; }
+      .delay input { font-size: 16px; }
+      .fab { right: 14px; bottom: 16px; }
+      .hint { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+  `;
+
+  const HTML = `
+    <div class="sk" data-theme="light">
+      <button class="fab" data-s="idle" title="Ouvrir le panneau (Alt+S)" aria-label="Ouvrir le panneau 7Speaking Auto Solver">
+        <span class="ring"></span>⚡<span class="dot"></span>
+      </button>
+      <section class="panel" role="dialog" aria-label="7Speaking Auto Solver">
+        <header>
+          <span class="t">⚡ 7Speaking Bot</span>
+          <button class="icon theme" title="Thème clair / sombre" aria-label="Changer de thème">🌓</button>
+          <button class="icon close" title="Fermer (Échap ou Alt+S)" aria-label="Fermer">✕</button>
+        </header>
+        <div class="body">
+          <span class="chip" data-s="idle" role="status" aria-live="polite"><span>En attente du quiz</span></span>
+
+          <div class="normal">
+            <div class="row">
+              <span class="lbl">Progression</span>
+              <div class="prog">
+                <button class="nav prev" title="Question précédente" aria-label="Question précédente">‹</button>
+                <span class="count">0 / 0</span>
+                <button class="nav next" title="Question suivante" aria-label="Question suivante">›</button>
+              </div>
+            </div>
+            <div class="bar" style="margin:6px 0 10px"><i></i></div>
+
+            <div class="ans empty"><small>Réponse</small><b>—</b></div>
+
+            <div class="row" style="margin-top:10px">
+              <label class="lbl" for="sk-delay">Pause entre questions</label>
+              <span class="delay"><input id="sk-delay" type="number" min="0" max="60" step="1" inputmode="numeric"> s</span>
+            </div>
+
+            <button class="btn start" style="margin-top:12px">▶ Démarrer</button>
+          </div>
+
+          <div class="hint">Glisse l'en-tête pour déplacer · double-clic pour replacer · <kbd>Alt</kbd>+<kbd>S</kbd></div>
+        </div>
+      </section>
+    </div>
+  `;
+
   function createUI() {
-    if (document.getElementById('autosolver-hud')) return;
+    host = document.createElement('div');
+    host.id = 'sk-hud-host';
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>${CSS}</style>${HTML}`;
+    (document.body || document.documentElement).appendChild(host);
 
-    const hud = document.createElement('div');
-    hud.id = 'autosolver-hud';
-    hud.innerHTML = `
-      <div class="hud-header">
-        <span class="hud-title">⚡ 7Speaking Bot</span>
-        <button id="hud-toggle-btn" class="hud-btn-mini">−</button>
-      </div>
-      <div id="hud-body">
-        <div class="hud-row">
-          <span class="hud-label">Statut :</span>
-          <span id="hud-status" class="hud-badge">En attente...</span>
-        </div>
-        <div class="hud-row">
-          <span class="hud-label">Progression :</span>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button id="hud-prev-q" class="hud-btn-nav" title="Question précédente">⏮️</button>
-            <span id="hud-progress">0 / 0</span>
-            <button id="hud-next-q" class="hud-btn-nav" title="Question suivante / Sauter">⏭️</button>
-          </div>
-        </div>
-        <div id="hud-answer-box" class="hud-answer-preview">
-          <span style="color:#9ca3af;font-size:11px;">Réponse : </span>
-          <span id="hud-current-answer" style="color:#6ee7b7;font-weight:600;">-</span>
-        </div>
-        <div class="hud-row">
-          <span class="hud-label">Pause :</span>
-          <div style="display:flex;align-items:center;gap:4px;">
-            <input type="number" id="hud-delay-input" min="0" max="60" value="${delayBetweenQuestions}" style="width:40px;background:#374151;color:#fff;border:1px solid #4b5563;border-radius:4px;padding:2px;text-align:center;">
-            <span>s</span>
-          </div>
-        </div>
-        <div class="hud-actions">
-          <button id="hud-start-stop" class="hud-btn hud-btn-start">DÉMARRER</button>
-        </div>
-      </div>
-    `;
+    const $ = (sel) => root.querySelector(sel);
+    ui = {
+      root, wrap: $('.sk'), fab: $('.fab'), panel: $('.panel'), header: $('header'), chip: $('.chip'),
+      chipText: $('.chip span'), normal: $('.normal'), count: $('.count'), bar: $('.bar i'),
+      prev: $('.prev'), next: $('.next'), ans: $('.ans'), ansText: $('.ans b'), delay: $('#sk-delay'),
+      start: $('.start'), close: $('.close'), theme: $('.theme')
+    };
 
-    const style = document.createElement('style');
-    style.textContent = `
-      #autosolver-hud {
-        position: fixed;
-        top: 20px;
-        right: 20px;
-        z-index: 9999999;
-        width: 270px;
-        background: rgba(23, 23, 28, 0.95);
-        backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 12px;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.5);
-        color: #fff;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        font-size: 13px;
-        padding: 12px;
-        user-select: none;
-      }
-      .hud-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 8px;
-      }
-      .hud-title {
-        font-weight: 700;
-        font-size: 14px;
-        color: #60a5fa;
-      }
-      .hud-btn-mini {
-        background: transparent;
-        border: none;
-        color: #9ca3af;
-        cursor: pointer;
-        font-size: 16px;
-      }
-      .hud-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 8px;
-      }
-      .hud-badge {
-        font-size: 11px;
-        padding: 2px 6px;
-        border-radius: 4px;
-        background: #374151;
-        color: #e5e7eb;
-        max-width: 145px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .hud-btn-nav {
-        background: #374151;
-        border: 1px solid #4b5563;
-        color: #fff;
-        border-radius: 4px;
-        cursor: pointer;
-        padding: 1px 4px;
-        font-size: 11px;
-      }
-      .hud-btn-nav:hover {
-        background: #4b5563;
-      }
-      .hud-answer-preview {
-        background: #1f2937;
-        border: 1px solid #374151;
-        border-radius: 6px;
-        padding: 6px;
-        margin-bottom: 8px;
-        font-size: 11px;
-        word-break: break-word;
-        max-height: 55px;
-        overflow-y: auto;
-      }
-      .hud-actions {
-        margin-top: 10px;
-      }
-      .hud-btn {
-        width: 100%;
-        padding: 8px;
-        border: none;
-        border-radius: 6px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: 0.2s;
-      }
-      .hud-btn-start {
-        background: #10b981;
-        color: white;
-      }
-      .hud-btn-start:hover {
-        background: #059669;
-      }
-      .hud-btn-stop {
-        background: #ef4444;
-        color: white;
-      }
-      .hud-btn-stop:hover {
-        background: #dc2626;
-      }
-    `;
+    // Thème : choix mémorisé, sinon celui du système
+    const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => { ui.wrap.dataset.theme = prefs.theme || (sysDark.matches ? 'dark' : 'light'); };
+    applyTheme();
+    sysDark.addEventListener?.('change', applyTheme);
+    ui.theme.onclick = () => {
+      prefs.theme = ui.wrap.dataset.theme === 'dark' ? 'light' : 'dark';
+      savePrefs();
+      applyTheme();
+    };
 
-    document.head.appendChild(style);
-    document.body.appendChild(hud);
+    // Ouvrir / fermer (état mémorisé, ouvert par défaut)
+    ui.fab.onclick = () => setOpen(true);
+    ui.close.onclick = () => setOpen(false);
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
+    });
+    setOpen(prefs.open !== false, false);
 
-    // Événements
-    const startBtn = document.getElementById('hud-start-stop');
-    const delayInput = document.getElementById('hud-delay-input');
-    const toggleBtn = document.getElementById('hud-toggle-btn');
-    const prevBtn = document.getElementById('hud-prev-q');
-    const nextBtn = document.getElementById('hud-next-q');
-    const body = document.getElementById('hud-body');
-
-    startBtn.onclick = () => {
+    // Démarrer / arrêter
+    ui.start.onclick = () => {
       isRunning = !isRunning;
-      if (isRunning) {
-        startBtn.textContent = 'ARRÊTER';
-        startBtn.className = 'hud-btn hud-btn-stop';
-        updateUIStatus('Actif', '#10b981');
-      } else {
-        startBtn.textContent = 'DÉMARRER';
-        startBtn.className = 'hud-btn hud-btn-start';
-        updateUIStatus('En pause', '#9ca3af');
-      }
+      if (isRunning) updateUIStatus(questionsDataList.length ? 'Actif' : 'Actif : en attente du quiz', 'loading');
+      else updateUIStatus('En pause', 'idle');
+      renderStart();
     };
 
-    prevBtn.onclick = () => {
-      if (currentIndex > 0) {
-        currentIndex--;
-        lastProcessedIdentifier = null;
-        updateUIProgress();
-        showCurrentAnswerHUD(questionsDataList[currentIndex]);
-      }
+    ui.prev.onclick = () => {
+      if (currentIndex <= 0) return;
+      currentIndex--;
+      lastProcessedIdentifier = null;
+      updateUIProgress();
+      showCurrentAnswerHUD(questionsDataList[currentIndex]);
+    };
+    ui.next.onclick = () => {
+      if (currentIndex >= questionsDataList.length - 1) return;
+      currentIndex++;
+      lastProcessedIdentifier = null;
+      updateUIProgress();
+      showCurrentAnswerHUD(questionsDataList[currentIndex]);
     };
 
-    nextBtn.onclick = () => {
-      if (currentIndex < questionsDataList.length - 1) {
-        currentIndex++;
-        lastProcessedIdentifier = null;
-        updateUIProgress();
-        showCurrentAnswerHUD(questionsDataList[currentIndex]);
-      }
+    ui.delay.value = delayBetweenQuestions;
+    ui.delay.oninput = () => {
+      const val = parseInt(ui.delay.value, 10);
+      delayBetweenQuestions = isNaN(val) || val < 0 ? 0 : Math.min(val, 60);
+      prefs.delay = delayBetweenQuestions;
+      savePrefs();
     };
 
-    delayInput.oninput = (e) => {
-      const val = parseInt(e.target.value, 10);
-      delayBetweenQuestions = isNaN(val) || val < 0 ? 0 : val;
-    };
+    // Les touches tapées dans le HUD ne doivent pas déclencher les raccourcis du site
+    ['keydown', 'keyup', 'keypress'].forEach((t) => root.addEventListener(t, (e) => {
+      if (e.key !== 'Escape') e.stopPropagation();
+    }));
 
-    toggleBtn.onclick = () => {
-      const isHidden = body.style.display === 'none';
-      body.style.display = isHidden ? 'block' : 'none';
-      toggleBtn.textContent = isHidden ? '−' : '+';
-    };
+    initDrag();
+    renderNormal();
   }
 
-  function updateUIStatus(text, color) {
-    const el = document.getElementById('hud-status');
-    if (el) {
-      el.textContent = text;
-      if (color) el.style.color = color;
+  function setOpen(open, remember = true) {
+    if (!ui) return;
+    ui.wrap.classList.toggle('open', open);
+    ui.panel.setAttribute('aria-hidden', String(!open));
+    if (remember) {
+      prefs.open = open;
+      savePrefs();
+      (open ? ui.close : ui.fab).focus({ preventScroll: true });
     }
+  }
+
+  // Raccourci global : Alt+S ouvre / ferme (e.code pour marcher aussi sur Mac)
+  document.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyS') {
+      e.preventDefault();
+      setOpen(!ui?.wrap.classList.contains('open'));
+    }
+  }, true);
+
+  // ---------- Déplacement par l'en-tête (position mémorisée) ----------
+  function place(pos) {
+    if (!pos || !ui || narrow.matches) return;
+    const w = ui.panel.offsetWidth || 300;
+    const x = Math.min(Math.max(8, pos.x), window.innerWidth - w - 8);
+    const y = Math.min(Math.max(8, pos.y), window.innerHeight - 56);
+    Object.assign(ui.panel.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto', transformOrigin: 'top left' });
+  }
+
+  function resetPlace() {
+    Object.assign(ui.panel.style, { left: '', top: '', right: '', bottom: '', transformOrigin: '' });
+    delete prefs.pos;
+    savePrefs();
+  }
+
+  function initDrag() {
+    ui.header.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button') || narrow.matches) return;
+      const r = ui.panel.getBoundingClientRect();
+      const dx = e.clientX - r.left;
+      const dy = e.clientY - r.top;
+      ui.header.setPointerCapture(e.pointerId);
+      ui.header.classList.add('drag');
+      let raf = 0;
+      let last = null;
+      const move = (ev) => {
+        last = { x: ev.clientX - dx, y: ev.clientY - dy };
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(last); });
+      };
+      const up = () => {
+        ui.header.removeEventListener('pointermove', move);
+        ui.header.classList.remove('drag');
+        if (last) { prefs.pos = last; savePrefs(); }
+      };
+      ui.header.addEventListener('pointermove', move);
+      ui.header.addEventListener('pointerup', up, { once: true });
+      ui.header.addEventListener('pointercancel', up, { once: true });
+    });
+    ui.header.addEventListener('dblclick', (e) => {
+      if (!e.target.closest('button')) resetPlace();
+    });
+    place(prefs.pos);
+  }
+
+  let rz = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(rz);
+    rz = requestAnimationFrame(() => place(prefs.pos));
+  }, { passive: true });
+
+  // ---------- Rendu ----------
+  function renderStart() {
+    if (!ui) return;
+    ui.start.classList.toggle('stop', isRunning);
+    ui.start.textContent = isRunning ? '■ Arrêter' : '▶ Démarrer';
+  }
+
+  function renderNormal() {
+    if (!ui) return;
+    ui.normal.hidden = false;
+    updateUIStatus(uiText, uiState);
+    updateUIProgress();
+    showCurrentAnswerHUD(questionsDataList[currentIndex]);
+    renderStart();
+  }
+
+  // state : idle | loading | ready | error
+  function updateUIStatus(text, state = 'idle') {
+    uiText = text;
+    uiState = state;
+    if (!ui) return;
+    ui.chipText.textContent = text;
+    ui.chip.dataset.s = state;
+    ui.fab.dataset.s = state;
+    ui.fab.title = `${text} — ouvrir le panneau (Alt+S)`;
   }
 
   function updateUIProgress() {
-    const el = document.getElementById('hud-progress');
-    if (el) {
-      el.textContent = `${currentIndex + 1} / ${questionsDataList.length || 0}`;
-    }
+    if (!ui) return;
+    const total = questionsDataList.length || 0;
+    const shown = total ? Math.min(currentIndex + 1, total) : 0;
+    ui.count.textContent = `${shown} / ${total}`;
+    ui.bar.style.width = total ? `${(shown / total) * 100}%` : '0';
+    ui.prev.disabled = !total || currentIndex <= 0;
+    ui.next.disabled = !total || currentIndex >= total - 1;
   }
 
   function showCurrentAnswerHUD(q) {
-    const el = document.getElementById('hud-current-answer');
-    if (!el || !q) return;
-    if (q.isCards) {
-      el.textContent = q.answers.join(' ➔ ');
-    } else {
-      el.textContent = q.answers[0] || '-';
+    if (!ui) return;
+    if (!q || !q.answers.length) {
+      ui.ans.classList.add('empty');
+      ui.ansText.textContent = '—';
+      return;
     }
+    ui.ans.classList.remove('empty');
+    ui.ansText.textContent = q.isCards ? q.answers.join(' ➔ ') : q.answers[0];
   }
 
   // Écouteur global : si l'utilisateur clique sur Suivant/Valider à la main, recalage immédiat
   document.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
+    const btn = e.target.closest?.('button');
     if (!btn) return;
     const txt = btn.innerText.trim().toLowerCase();
     if (['suivant', 'next', 'continuer', 'valider', 'validate'].includes(txt)) {
@@ -576,8 +726,10 @@
 
   // Boucle d'exécution permanente
   setInterval(() => {
-    if (!document.getElementById('autosolver-hud')) {
-      createUI();
+    if (!document.documentElement) return;
+    if (!host || !host.isConnected) {
+      if (document.body) createUI();
+      else return;
     }
     step();
   }, 100);

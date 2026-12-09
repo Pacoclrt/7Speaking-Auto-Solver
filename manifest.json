@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "7Speaking Auto Solver HUD",
-  "version": "2.0",
+  "version": "2.1",
   "description": "Interface de contrôle et automatisation rapide pour 7Speaking.",
   "permissions": [],
   "host_permissions": [

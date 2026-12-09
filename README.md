@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.0-6366f1">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.1-6366f1">
   <img alt="Chrome" src="https://img.shields.io/badge/Chrome-extension-4285F4?logo=googlechrome&logoColor=white">
   <img alt="Manifest V3" src="https://img.shields.io/badge/Manifest-V3-10b981">
   <img alt="Sans clé API" src="https://img.shields.io/badge/cl%C3%A9%20API-aucune-64748b">
@@ -9,9 +9,9 @@
 
 **7Speaking Auto Solver** est une extension Chrome pour la plateforme **7Speaking**. Elle ajoute un petit panneau flottant (HUD) en haut à droite de la page des quiz.
 
-- 🎛️ **un panneau compact**, qu'on peut réduire avec `−` / `+` ;
-- 📊 **la progression** du quiz (question en cours / nombre total) ;
-- ⏱️ **une pause réglable** entre deux questions, avec compte à rebours.
+- 🖱️ **un panneau déplaçable**, qui se ferme en une petite bulle ⚡ ;
+- 📊 **la progression** du quiz et un statut clair (en attente, prêt, erreur) ;
+- ⏱️ **une pause réglable** entre deux questions, avec compte à rebours ;
 
 Aucune clé API, aucun compte, aucun serveur externe : tout se passe dans ton navigateur.
 
@@ -49,6 +49,15 @@ C'est prêt : le panneau apparaît sur [user.7speaking.com](https://user.7speaki
 
 ---
 
+## ✨ Nouveautés v2.1
+
+- **Panneau déplaçable** : glisse l'en-tête, la position est gardée (double-clic pour le replacer).
+- **Fermer / rouvrir** : bouton ✕ ou `Échap`, puis la bulle ⚡ pour le rouvrir ; raccourci `Alt + S`. L'état est gardé d'une page à l'autre.
+- **Statut visible** sur le panneau et sur la bulle (point vert = prêt, rouge = erreur).
+- **Thème clair / sombre** (🌓), qui suit celui de l'ordinateur par défaut.
+- **Petit écran** : le panneau se place en bas, en pleine largeur.
+- **Isolé du site** (Shadow DOM) : le style de 7Speaking ne le déforme plus.
+
 ## 🔄 Mettre à jour
 
 - **ZIP** : retélécharge le ZIP, remplace l'ancien dossier, puis clique sur **↻** sous l'extension dans `chrome://extensions`.
@@ -61,7 +70,8 @@ Actualise ensuite la page 7Speaking (**F5**).
 | Problème | Solution |
 |---|---|
 | « Manifest file is missing » | Tu as sélectionné le mauvais dossier : choisis celui qui contient `manifest.json`. |
-| Le panneau n'apparaît pas | Actualise la page 7Speaking (**F5**) après avoir activé l'extension. |
+| Le panneau n'apparaît pas | Il est peut-être fermé : clique sur la bulle ⚡ en bas à droite, ou fais `Alt + S`. Sinon, actualise la page (**F5**). |
+| Le panneau est hors de l'écran | Double-clic sur son en-tête pour le remettre à sa place. |
 | L'extension est grisée après un redémarrage | Chrome a désactivé le mode développeur : réactive-le dans `chrome://extensions`. |
 
 ---
@@ -81,10 +91,11 @@ Actualise ensuite la page 7Speaking (**F5**).
 
 - Script de contenu injecté au chargement (`document_start`) dans le contexte de la page (`world: MAIN`), uniquement sur `https://user.7speaking.com/*`.
 - Aucune permission Chrome demandée en plus de l'accès à ce domaine.
+- Panneau dans un Shadow DOM ; préférences (position, ouvert/fermé, thème, pause) dans le `localStorage` du site.
 
 ### Confidentialité
 
-L'extension n'envoie aucune donnée ailleurs : pas de serveur, pas d'IA, pas de statistiques. Elle n'enregistre rien.
+L'extension n'envoie aucune donnée ailleurs : pas de serveur, pas d'IA, pas de statistiques. Elle n'enregistre que les réglages du panneau, dans ton navigateur.
 
 </details>
 
