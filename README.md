@@ -5,9 +5,9 @@
   <img alt="Sans clé API" src="https://img.shields.io/badge/cl%C3%A9%20API-aucune-64748b">
 </p>
 
-# ⚡ 7Speaking Auto Solver
+# ⚡ 7Speaking Bot
 
-**7Speaking Auto Solver** est une extension Chrome pour la plateforme **7Speaking**. Elle ajoute un petit panneau flottant (HUD) en haut à droite de la page des quiz.
+**7Speaking Bot** est une extension Chrome pour la plateforme **7Speaking**. Elle lit les questions du quiz et les remplit pour toi, depuis un petit panneau flottant (HUD) posé sur la page.
 
 - 🖱️ **un panneau déplaçable**, qui se ferme en une petite bulle ⚡ ;
 - 📊 **la progression** du quiz et un statut clair (en attente, prêt, erreur) ;
@@ -25,15 +25,15 @@ Aucune clé API, aucun compte, aucun serveur externe : tout se passe dans ton na
 
 1. En haut de cette page GitHub, clique sur le bouton vert **`<> Code`**.
 2. Clique sur **Download ZIP** (*Télécharger le ZIP*).
-3. Ouvre ton dossier **Téléchargements** et dézippe `7Speaking-Auto-Solver-main.zip` :
+3. Ouvre ton dossier **Téléchargements** et dézippe `7speaking-bot-main.zip` :
    - sur Windows : clic droit sur le ZIP → **Extraire tout…** → **Extraire** ;
    - sur Mac : double-clic sur le ZIP.
-4. Tu obtiens un dossier **`7Speaking-Auto-Solver-main`**. Range-le dans un endroit où tu ne le supprimeras pas (par exemple *Documents*) : Chrome en a besoin en permanence.
+4. Tu obtiens un dossier **`7speaking-bot-main`**. Range-le dans un endroit où tu ne le supprimeras pas (par exemple *Documents*) : Chrome en a besoin en permanence.
 
 **Option B : avec Git**
 
 ```bash
-git clone https://github.com/Pacoclrt/7Speaking-Auto-Solver.git
+git clone https://github.com/Pacoclrt/7speaking-bot.git
 ```
 
 ### Étape 2 : l'ajouter à Chrome
@@ -41,7 +41,7 @@ git clone https://github.com/Pacoclrt/7Speaking-Auto-Solver.git
 1. Dans la barre d'adresse de Chrome, tape **`chrome://extensions`** puis **Entrée**.
 2. En haut à droite, active **Mode développeur**.
 3. Clique sur **Charger l'extension non empaquetée**.
-4. Sélectionne le dossier **`7Speaking-Auto-Solver-main`** (ou `7Speaking-Auto-Solver` avec Git), celui qui contient `manifest.json`, puis clique sur **Sélectionner**.
+4. Sélectionne le dossier **`7speaking-bot-main`** (ou `7speaking-bot` avec Git), celui qui contient `manifest.json`, puis clique sur **Sélectionner**.
 
 C'est prêt : le panneau apparaît sur [user.7speaking.com](https://user.7speaking.com/). 🎉
 
@@ -82,7 +82,7 @@ Actualise ensuite la page 7Speaking (**F5**).
 ### Fichiers
 
 ```
-7Speaking-Auto-Solver/
+7speaking-bot/
 ├── manifest.json   # Extension Chrome (Manifest V3)
 └── injector.js     # Script injecté dans la page : lecture du quiz et panneau HUD
 ```

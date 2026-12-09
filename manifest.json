@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "7Speaking Auto Solver HUD",
+  "name": "7Speaking Bot",
   "version": "2.1",
-  "description": "Interface de contrôle et automatisation rapide pour 7Speaking.",
+  "description": "Remplit les quiz 7Speaking depuis un panneau flottant, sans clé API ni serveur.",
   "permissions": [],
   "host_permissions": [
     "https://user.7speaking.com/*"
